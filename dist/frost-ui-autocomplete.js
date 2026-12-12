@@ -364,6 +364,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#selectItem(event.currentTarget);
 			});
 			_fr0st_query.default.addEventDelegate(this.#menuNode, "mouseover.ui.autocomplete", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
+			const form = _fr0st_query.default.getProperty(this.node, "form");
+			if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
+				window.setTimeout(() => {
+					if (this.node && !event.defaultPrevented) this.hide();
+				}, 0);
+			});
 			this.listen(this.node, "blur.ui.autocomplete", () => {
 				this.hide();
 			});

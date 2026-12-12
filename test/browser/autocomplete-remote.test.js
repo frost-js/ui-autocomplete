@@ -223,6 +223,40 @@ test.describe('Autocomplete remote results', () => {
     });
 
     test.describe('cancellation', () => {
+        test('aborts the search only when the owning form accepts a reset', async ({ page }) => {
+            await page.evaluate(() => {
+                const field = $.findOne('#autocomplete');
+                const form = document.createElement('form');
+                form.id = 'owner';
+                document.body.append(form);
+                field.setAttribute('form', 'owner');
+
+                UI.Autocomplete.init(field, {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults({ signal }) {
+                        window.signal = signal;
+                        return new Promise((_, reject) => {
+                            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                        });
+                    },
+                }).show();
+                form.addEventListener('reset', (event) => event.preventDefault(), { once: true });
+            });
+
+            await expect.poll(() => page.evaluate(() => window.signal instanceof window.AbortSignal)).toBe(true);
+            const owner = page.locator('#owner');
+            await owner.evaluate((form) => {
+                form.reset();
+                return new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            expect(await page.evaluate(() => window.signal.aborted)).toBe(false);
+
+            await owner.evaluate((form) => form.reset());
+            await expect.poll(() => page.evaluate(() => window.signal.aborted)).toBe(true);
+            await expect(page.getByRole('listbox')).toHaveCount(0);
+        });
+
         test('aborts stale requests and ignores stale responses', async ({ page }) => {
             await page.evaluate(() => {
                 window.requests = [];

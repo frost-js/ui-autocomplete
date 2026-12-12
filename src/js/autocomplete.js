@@ -467,6 +467,18 @@ export default class Autocomplete extends BaseComponent {
             (event) => this.#focusItem(event.currentTarget),
         );
 
+        const form = $.getProperty(this.node, 'form');
+        if (form) {
+            this.listen(form, 'reset.ui.autocomplete', (event) => {
+                // Wait until all reset listeners have had a chance to prevent the reset.
+                window.setTimeout(() => {
+                    if (this.node && !event.defaultPrevented) {
+                        this.hide();
+                    }
+                }, 0);
+            });
+        }
+
         this.listen(this.node, 'blur.ui.autocomplete', () => {
             this.hide();
         });
