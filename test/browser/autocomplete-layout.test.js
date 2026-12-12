@@ -26,10 +26,11 @@ test.describe('Autocomplete layout', () => {
                 });
                 await page.evaluate(update);
 
-                const widths = await page.locator('#autocomplete, .autocomplete-menu').evaluateAll((nodes) =>
-                    nodes.map((node) => node.getBoundingClientRect().width),
-                );
-                expect(widths[1]).toBe(widths[0]);
+                const input = await page.getByRole('combobox').boundingBox();
+                const menu = await page.getByRole('listbox').boundingBox();
+                expect(menu.width).toBe(input.width);
+                expect(menu.x).toBeCloseTo(input.x, 0);
+                expect(menu.y).toBeCloseTo(input.y + input.height, 0);
             });
 
             test(`does nothing while hidden (${name})`, async ({ page }) => {
