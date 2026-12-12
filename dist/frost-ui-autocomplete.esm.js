@@ -162,6 +162,7 @@ var Autocomplete = class extends BaseComponent {
 	#popper = null;
 	#request = null;
 	#scrollHandler = null;
+	#searchId = 0;
 	#showMore = false;
 	#term = "";
 	#transition = null;
@@ -335,8 +336,9 @@ var Autocomplete = class extends BaseComponent {
 		$.addEventDelegate(this.#menuNode, "mouseover.ui.autocomplete", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
 		const form = $.getProperty(this.node, "form");
 		if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
+			const id = this.#searchId;
 			window.setTimeout(() => {
-				if (this.node && !event.defaultPrevented) this.hide();
+				if (this.node && !event.defaultPrevented && id === this.#searchId) this.hide();
 			}, 0);
 		});
 		this.listen(this.node, "blur.ui.autocomplete", () => {
@@ -345,12 +347,15 @@ var Autocomplete = class extends BaseComponent {
 		this.#inputHandler = $._debounce(() => {
 			if (!this.#isEditable() || !$.is(this.node, ":focus")) return;
 			if (!$.isConnected(this.#menuNode) || this.#transition?.direction === "out") {
-				this.#show("first");
+				this.#show("first", true);
 				return;
 			}
 			if (!this.#load($.getValue(this.node), "first")) this.hide();
 		});
-		this.listen(this.node, "input.ui.autocomplete", this.#inputHandler);
+		this.listen(this.node, "input.ui.autocomplete", () => {
+			this.#searchId++;
+			this.#inputHandler();
+		});
 		this.listen(this.node, "keydown.ui.autocomplete", (event) => {
 			if (!this.#isEditable() || event.isComposing || ![
 				"ArrowDown",
@@ -383,7 +388,10 @@ var Autocomplete = class extends BaseComponent {
 				if (this.#activeItems.length) {
 					const focusNode = event.key === "ArrowUp" ? this.#activeItems.at(-1) : this.#activeItems[0];
 					this.#focusItem(focusNode, { scroll: true });
-				} else if (!this.#request) this.#load($.getValue(this.node) ?? "", event.key === "ArrowUp" ? "last" : "first");
+				} else if (!this.#request) {
+					this.#searchId++;
+					this.#load($.getValue(this.node) ?? "", event.key === "ArrowUp" ? "last" : "first");
+				}
 				return;
 			}
 			const currentIndex = this.#activeItems.indexOf(this.#focusedItem);
@@ -732,14 +740,16 @@ var Autocomplete = class extends BaseComponent {
 	/**
 	* Shows the Autocomplete menu with the requested initial focus behavior.
 	* @param {AutocompleteFocus} focus The initial focus behavior.
+	* @param {boolean} [fromInput=false] Whether this search was already counted when input was queued.
 	*/
-	#show(focus) {
+	#show(focus, fromInput = false) {
 		if (!this.#isEditable() || $.isConnected(this.#menuNode) && this.#transition?.direction !== "out") return;
 		const term = $.getValue(this.node);
 		if (!this.#meetsMinimumSearch(term)) {
 			this.#cancelRequest();
 			return;
 		}
+		if (!fromInput) this.#searchId++;
 		const localResults = this.#hasRemoteResults() ? null : this.#getLocalResults(term);
 		if (localResults && !localResults.length) {
 			this.#resetMenu();

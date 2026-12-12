@@ -502,6 +502,68 @@ test.describe('Autocomplete remote results', () => {
     test.describe('debounce', () => {
         test.use({ mockClock: true });
 
+        for (const action of ['show', 'input', 'ArrowDown']) {
+            test(`keeps a new search started immediately after reset via ${action}`, async ({ page }) => {
+                await page.evaluate((action) => {
+                    const input = $.findOne('#autocomplete');
+                    const form = document.createElement('form');
+                    document.body.append(form);
+                    form.append(input);
+                    input.focus();
+                    window.terms = [];
+                    const instance = UI.Autocomplete.init(input, {
+                        debounce: 0,
+                        getResults({ term }) {
+                            window.terms.push(term);
+                            return { results: [term] };
+                        },
+                    });
+
+                    form.reset();
+                    input.value = 'Fresh';
+
+                    if (action === 'show') {
+                        instance.show();
+                    } else if (action === 'input') {
+                        input.dispatchEvent(new Event('input'));
+                    } else {
+                        input.dispatchEvent(new KeyboardEvent('keydown', { key: action }));
+                    }
+                }, action);
+
+                await page.clock.runFor(50);
+                expect(await page.evaluate(() => window.terms)).toEqual(['Fresh']);
+                await expect(page.locator('.autocomplete-item')).toHaveText('Fresh');
+            });
+        }
+
+        test('cancels queued input from before an accepted reset', async ({ page }) => {
+            await page.evaluate(() => {
+                const input = $.findOne('#autocomplete');
+                const form = document.createElement('form');
+                document.body.append(form);
+                form.append(input);
+                input.focus();
+                input.defaultValue = 'Default';
+                window.terms = [];
+                UI.Autocomplete.init(input, {
+                    debounce: 0,
+                    getResults({ term }) {
+                        window.terms.push(term);
+                        return { results: [term] };
+                    },
+                });
+
+                input.value = 'Old';
+                input.dispatchEvent(new Event('input'));
+                form.reset();
+            });
+
+            await page.clock.runFor(50);
+            expect(await page.evaluate(() => window.terms)).toEqual([]);
+            await expect(page.locator('#autocomplete')).toHaveAttribute('aria-expanded', 'false');
+        });
+
         test('debounces rapid typing and requests only the latest term', async ({ page }) => {
             await page.evaluate(() => {
                 window.terms = [];

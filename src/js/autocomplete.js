@@ -172,6 +172,7 @@ export default class Autocomplete extends BaseComponent {
     #popper = null;
     #request = null;
     #scrollHandler = null;
+    #searchId = 0;
     #showMore = false;
     #term = '';
     #transition = null;
@@ -470,9 +471,10 @@ export default class Autocomplete extends BaseComponent {
         const form = $.getProperty(this.node, 'form');
         if (form) {
             this.listen(form, 'reset.ui.autocomplete', (event) => {
-                // Wait until all reset listeners have had a chance to prevent the reset.
+                // Later listeners may prevent the reset or start a new search.
+                const id = this.#searchId;
                 window.setTimeout(() => {
-                    if (this.node && !event.defaultPrevented) {
+                    if (this.node && !event.defaultPrevented && id === this.#searchId) {
                         this.hide();
                     }
                 }, 0);
@@ -495,7 +497,7 @@ export default class Autocomplete extends BaseComponent {
                 !$.isConnected(this.#menuNode) ||
                 this.#transition?.direction === 'out'
             ) {
-                this.#show('first');
+                this.#show('first', true);
                 return;
             }
 
@@ -504,7 +506,10 @@ export default class Autocomplete extends BaseComponent {
             }
         });
 
-        this.listen(this.node, 'input.ui.autocomplete', this.#inputHandler);
+        this.listen(this.node, 'input.ui.autocomplete', () => {
+            this.#searchId++;
+            this.#inputHandler();
+        });
 
         this.listen(this.node, 'keydown.ui.autocomplete', (event) => {
             if (
@@ -552,6 +557,7 @@ export default class Autocomplete extends BaseComponent {
 
                     this.#focusItem(focusNode, { scroll: true });
                 } else if (!this.#request) {
+                    this.#searchId++;
                     this.#load($.getValue(this.node) ?? '', event.key === 'ArrowUp' ? 'last' : 'first');
                 }
 
@@ -1114,8 +1120,9 @@ export default class Autocomplete extends BaseComponent {
     /**
      * Shows the Autocomplete menu with the requested initial focus behavior.
      * @param {AutocompleteFocus} focus The initial focus behavior.
+     * @param {boolean} [fromInput=false] Whether this search was already counted when input was queued.
      */
-    #show(focus) {
+    #show(focus, fromInput = false) {
         if (
             !this.#isEditable() ||
             (
@@ -1131,6 +1138,10 @@ export default class Autocomplete extends BaseComponent {
         if (!this.#meetsMinimumSearch(term)) {
             this.#cancelRequest();
             return;
+        }
+
+        if (!fromInput) {
+            this.#searchId++;
         }
 
         const localResults = this.#hasRemoteResults() ? null : this.#getLocalResults(term);

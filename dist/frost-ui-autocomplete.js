@@ -193,6 +193,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#popper = null;
 		#request = null;
 		#scrollHandler = null;
+		#searchId = 0;
 		#showMore = false;
 		#term = "";
 		#transition = null;
@@ -366,8 +367,9 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			_fr0st_query.default.addEventDelegate(this.#menuNode, "mouseover.ui.autocomplete", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
 			const form = _fr0st_query.default.getProperty(this.node, "form");
 			if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
+				const id = this.#searchId;
 				window.setTimeout(() => {
-					if (this.node && !event.defaultPrevented) this.hide();
+					if (this.node && !event.defaultPrevented && id === this.#searchId) this.hide();
 				}, 0);
 			});
 			this.listen(this.node, "blur.ui.autocomplete", () => {
@@ -376,12 +378,15 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#inputHandler = _fr0st_query.default._debounce(() => {
 				if (!this.#isEditable() || !_fr0st_query.default.is(this.node, ":focus")) return;
 				if (!_fr0st_query.default.isConnected(this.#menuNode) || this.#transition?.direction === "out") {
-					this.#show("first");
+					this.#show("first", true);
 					return;
 				}
 				if (!this.#load(_fr0st_query.default.getValue(this.node), "first")) this.hide();
 			});
-			this.listen(this.node, "input.ui.autocomplete", this.#inputHandler);
+			this.listen(this.node, "input.ui.autocomplete", () => {
+				this.#searchId++;
+				this.#inputHandler();
+			});
 			this.listen(this.node, "keydown.ui.autocomplete", (event) => {
 				if (!this.#isEditable() || event.isComposing || ![
 					"ArrowDown",
@@ -414,7 +419,10 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					if (this.#activeItems.length) {
 						const focusNode = event.key === "ArrowUp" ? this.#activeItems.at(-1) : this.#activeItems[0];
 						this.#focusItem(focusNode, { scroll: true });
-					} else if (!this.#request) this.#load(_fr0st_query.default.getValue(this.node) ?? "", event.key === "ArrowUp" ? "last" : "first");
+					} else if (!this.#request) {
+						this.#searchId++;
+						this.#load(_fr0st_query.default.getValue(this.node) ?? "", event.key === "ArrowUp" ? "last" : "first");
+					}
 					return;
 				}
 				const currentIndex = this.#activeItems.indexOf(this.#focusedItem);
@@ -763,14 +771,16 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		/**
 		* Shows the Autocomplete menu with the requested initial focus behavior.
 		* @param {AutocompleteFocus} focus The initial focus behavior.
+		* @param {boolean} [fromInput=false] Whether this search was already counted when input was queued.
 		*/
-		#show(focus) {
+		#show(focus, fromInput = false) {
 			if (!this.#isEditable() || _fr0st_query.default.isConnected(this.#menuNode) && this.#transition?.direction !== "out") return;
 			const term = _fr0st_query.default.getValue(this.node);
 			if (!this.#meetsMinimumSearch(term)) {
 				this.#cancelRequest();
 				return;
 			}
+			if (!fromInput) this.#searchId++;
 			const localResults = this.#hasRemoteResults() ? null : this.#getLocalResults(term);
 			if (localResults && !localResults.length) {
 				this.#resetMenu();
