@@ -4,7 +4,7 @@
   --ui-autocomplete-padding-x: 0.5rem;
   --ui-autocomplete-padding-y: 0.5rem;
   --ui-autocomplete-color: var(--ui-body-color);
-  --ui-autocomplete-bg: rgb(from var(--ui-body-bg) r g b/0.88);
+  --ui-autocomplete-bg: rgb(from var(--ui-body-bg) r g b / 0.88);
   --ui-autocomplete-backdrop-filter: blur(0.75rem) saturate(140%);
   --ui-autocomplete-border-width: var(--ui-border-width);
   --ui-autocomplete-border-color: var(--ui-border-color-translucent);
