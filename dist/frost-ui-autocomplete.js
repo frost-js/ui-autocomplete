@@ -145,19 +145,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			getResults: null,
 			renderResult: (value) => value,
 			sanitize: (input) => _fr0st_query.default.sanitize(input),
-			isMatch(value, term) {
-				return _fr0st_query.default._normalizeText(value).includes(_fr0st_query.default._normalizeText(term));
-			},
-			sortResults(a, b, term) {
-				const aNormalized = _fr0st_query.default._normalizeText(a);
-				const bNormalized = _fr0st_query.default._normalizeText(b);
-				const termNormalized = _fr0st_query.default._normalizeText(term);
-				if (termNormalized) {
-					const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
-					if (diff) return diff;
-				}
-				return aNormalized.localeCompare(bNormalized);
-			},
+			isMatch: _fr0st_ui.menuSearch.isMatch,
+			sortResults: _fr0st_ui.menuSearch.sortResults,
 			minSearch: 1,
 			debounce: 250,
 			duration: 100,
@@ -358,9 +347,9 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			const form = _fr0st_query.default.getProperty(this.node, "form");
 			if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
 				const id = this.#searchId;
-				window.setTimeout(() => {
-					if (this.node && !event.defaultPrevented && id === this.#searchId) this.hide();
-				}, 0);
+				this.afterFormReset(event, () => {
+					if (id === this.#searchId) this.hide();
+				});
 			});
 			this.listen(this.node, "blur.ui.autocomplete", () => {
 				this.hide();
@@ -469,6 +458,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {string[]} The matching results.
 		*/
 		#getLocalResults(term) {
+			if (this.options.isMatch === _fr0st_ui.menuSearch.isMatch && this.options.sortResults === _fr0st_ui.menuSearch.sortResults) return _fr0st_ui.menuSearch.search(this.#data, term);
 			return this.#data.filter((value) => {
 				try {
 					return Boolean(this.options.isMatch.call(this, value, term));

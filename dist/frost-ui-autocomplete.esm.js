@@ -1,4 +1,4 @@
-import { BaseComponent, Popper, generateId, initComponent, supportsStartingStyle, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, Popper, generateId, initComponent, menuSearch, supportsStartingStyle, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
 // src/js/autocomplete.js
@@ -114,19 +114,8 @@ var Autocomplete = class extends BaseComponent {
 		getResults: null,
 		renderResult: (value) => value,
 		sanitize: (input) => $.sanitize(input),
-		isMatch(value, term) {
-			return $._normalizeText(value).includes($._normalizeText(term));
-		},
-		sortResults(a, b, term) {
-			const aNormalized = $._normalizeText(a);
-			const bNormalized = $._normalizeText(b);
-			const termNormalized = $._normalizeText(term);
-			if (termNormalized) {
-				const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
-				if (diff) return diff;
-			}
-			return aNormalized.localeCompare(bNormalized);
-		},
+		isMatch: menuSearch.isMatch,
+		sortResults: menuSearch.sortResults,
 		minSearch: 1,
 		debounce: 250,
 		duration: 100,
@@ -327,9 +316,9 @@ var Autocomplete = class extends BaseComponent {
 		const form = $.getProperty(this.node, "form");
 		if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
 			const id = this.#searchId;
-			window.setTimeout(() => {
-				if (this.node && !event.defaultPrevented && id === this.#searchId) this.hide();
-			}, 0);
+			this.afterFormReset(event, () => {
+				if (id === this.#searchId) this.hide();
+			});
 		});
 		this.listen(this.node, "blur.ui.autocomplete", () => {
 			this.hide();
@@ -438,6 +427,7 @@ var Autocomplete = class extends BaseComponent {
 	* @returns {string[]} The matching results.
 	*/
 	#getLocalResults(term) {
+		if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) return menuSearch.search(this.#data, term);
 		return this.#data.filter((value) => {
 			try {
 				return Boolean(this.options.isMatch.call(this, value, term));

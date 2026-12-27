@@ -2,7 +2,7 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, generateId, Popper, supportsStartingStyle, waitForTransition } from '@fr0st/ui';
+import { BaseComponent, generateId, menuSearch, Popper, supportsStartingStyle, waitForTransition } from '@fr0st/ui';
 
 const window = $.getWindow();
 
@@ -127,24 +127,8 @@ export default class Autocomplete extends BaseComponent {
         getResults: null,
         renderResult: (value) => value,
         sanitize: (input) => $.sanitize(input),
-        isMatch(value, term) {
-            return $._normalizeText(value).includes($._normalizeText(term));
-        },
-        sortResults(a, b, term) {
-            const aNormalized = $._normalizeText(a);
-            const bNormalized = $._normalizeText(b);
-            const termNormalized = $._normalizeText(term);
-
-            if (termNormalized) {
-                const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
-
-                if (diff) {
-                    return diff;
-                }
-            }
-
-            return aNormalized.localeCompare(bNormalized);
-        },
+        isMatch: menuSearch.isMatch,
+        sortResults: menuSearch.sortResults,
         minSearch: 1,
         debounce: 250,
         duration: 100,
@@ -470,13 +454,12 @@ export default class Autocomplete extends BaseComponent {
         const form = $.getProperty(this.node, 'form');
         if (form) {
             this.listen(form, 'reset.ui.autocomplete', (event) => {
-                // Later listeners may prevent the reset or start a new search.
                 const id = this.#searchId;
-                window.setTimeout(() => {
-                    if (this.node && !event.defaultPrevented && id === this.#searchId) {
+                this.afterFormReset(event, () => {
+                    if (id === this.#searchId) {
                         this.hide();
                     }
-                }, 0);
+                });
             });
         }
 
@@ -659,6 +642,10 @@ export default class Autocomplete extends BaseComponent {
      * @returns {string[]} The matching results.
      */
     #getLocalResults(term) {
+        if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) {
+            return menuSearch.search(this.#data, term);
+        }
+
         const results = this.#data.filter((value) => {
             try {
                 return Boolean(this.options.isMatch.call(this, value, term));
