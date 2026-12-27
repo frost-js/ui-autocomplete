@@ -1,15 +1,5 @@
-import { BaseComponent, Popper, generateId, initComponent, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, Popper, generateId, initComponent, supportsStartingStyle, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
-
-// src/js/helpers.js
-/**
-* Normalizes a value for case- and accent-insensitive matching.
-* @param {string} value The value to normalize.
-* @returns {string} The normalized value.
-*/
-function normalizeText(value) {
-	return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
 
 // src/js/autocomplete.js
 /** @import { NodeInput } from '@fr0st/query/src/helpers.js'; */
@@ -125,12 +115,12 @@ var Autocomplete = class extends BaseComponent {
 		renderResult: (value) => value,
 		sanitize: (input) => $.sanitize(input),
 		isMatch(value, term) {
-			return normalizeText(value).includes(normalizeText(term));
+			return $._normalizeText(value).includes($._normalizeText(term));
 		},
 		sortResults(a, b, term) {
-			const aNormalized = normalizeText(a);
-			const bNormalized = normalizeText(b);
-			const termNormalized = normalizeText(term);
+			const aNormalized = $._normalizeText(a);
+			const bNormalized = $._normalizeText(b);
+			const termNormalized = $._normalizeText(term);
 			if (termNormalized) {
 				const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
 				if (diff) return diff;
@@ -765,7 +755,7 @@ var Autocomplete = class extends BaseComponent {
 		});
 		if (!this.#isEditable()) return;
 		if (!$.isConnected(this.#menuNode)) this.#appendMenu();
-		if (!window.CSSStartingStyleRule) {
+		if (!supportsStartingStyle) {
 			$.setStyle(this.#menuNode, { display: "block" });
 			$.css(this.#menuNode, "opacity");
 		}

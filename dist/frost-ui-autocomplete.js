@@ -32,16 +32,6 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 
 _fr0st_query = __toESM(_fr0st_query, 1);
 
-// src/js/helpers.js
-/**
-	* Normalizes a value for case- and accent-insensitive matching.
-	* @param {string} value The value to normalize.
-	* @returns {string} The normalized value.
-	*/
-	function normalizeText(value) {
-		return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-	}
-
 // src/js/autocomplete.js
 /** @import { NodeInput } from '@fr0st/query/src/helpers.js'; */
 	/** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
@@ -156,12 +146,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			renderResult: (value) => value,
 			sanitize: (input) => _fr0st_query.default.sanitize(input),
 			isMatch(value, term) {
-				return normalizeText(value).includes(normalizeText(term));
+				return _fr0st_query.default._normalizeText(value).includes(_fr0st_query.default._normalizeText(term));
 			},
 			sortResults(a, b, term) {
-				const aNormalized = normalizeText(a);
-				const bNormalized = normalizeText(b);
-				const termNormalized = normalizeText(term);
+				const aNormalized = _fr0st_query.default._normalizeText(a);
+				const bNormalized = _fr0st_query.default._normalizeText(b);
+				const termNormalized = _fr0st_query.default._normalizeText(term);
 				if (termNormalized) {
 					const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
 					if (diff) return diff;
@@ -796,7 +786,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 			if (!this.#isEditable()) return;
 			if (!_fr0st_query.default.isConnected(this.#menuNode)) this.#appendMenu();
-			if (!window.CSSStartingStyleRule) {
+			if (!_fr0st_ui.supportsStartingStyle) {
 				_fr0st_query.default.setStyle(this.#menuNode, { display: "block" });
 				_fr0st_query.default.css(this.#menuNode, "opacity");
 			}

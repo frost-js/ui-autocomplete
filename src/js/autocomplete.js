@@ -2,8 +2,7 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, generateId, Popper, waitForTransition } from '@fr0st/ui';
-import { normalizeText } from './helpers.js';
+import { BaseComponent, generateId, Popper, supportsStartingStyle, waitForTransition } from '@fr0st/ui';
 
 const window = $.getWindow();
 
@@ -129,12 +128,12 @@ export default class Autocomplete extends BaseComponent {
         renderResult: (value) => value,
         sanitize: (input) => $.sanitize(input),
         isMatch(value, term) {
-            return normalizeText(value).includes(normalizeText(term));
+            return $._normalizeText(value).includes($._normalizeText(term));
         },
         sortResults(a, b, term) {
-            const aNormalized = normalizeText(a);
-            const bNormalized = normalizeText(b);
-            const termNormalized = normalizeText(term);
+            const aNormalized = $._normalizeText(a);
+            const bNormalized = $._normalizeText(b);
+            const termNormalized = $._normalizeText(term);
 
             if (termNormalized) {
                 const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
@@ -1176,7 +1175,7 @@ export default class Autocomplete extends BaseComponent {
             this.#appendMenu();
         }
 
-        if (!window.CSSStartingStyleRule) {
+        if (!supportsStartingStyle) {
             $.setStyle(this.#menuNode, { display: 'block' });
             $.css(this.#menuNode, 'opacity');
         }
