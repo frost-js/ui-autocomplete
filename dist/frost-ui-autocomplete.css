@@ -44,6 +44,7 @@
   border-radius: var(--ui-autocomplete-border-radius);
   box-shadow: var(--ui-autocomplete-box-shadow);
   opacity: 0;
+  -webkit-backdrop-filter: var(--ui-autocomplete-backdrop-filter);
   backdrop-filter: var(--ui-autocomplete-backdrop-filter);
 }
 .autocomplete-menu.show {
@@ -122,6 +123,7 @@
     background-color: Canvas;
     border-color: CanvasText;
     box-shadow: none;
+    -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .autocomplete-item {
