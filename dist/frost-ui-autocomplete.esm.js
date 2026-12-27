@@ -765,13 +765,15 @@ var Autocomplete = class extends BaseComponent {
 		});
 		if (!this.#isEditable()) return;
 		if (!$.isConnected(this.#menuNode)) this.#appendMenu();
-		$.setStyle(this.#menuNode, { display: "block" });
-		$.css(this.#menuNode, "opacity");
-		this.#createPopper();
+		if (!window.CSSStartingStyleRule) {
+			$.setStyle(this.#menuNode, { display: "block" });
+			$.css(this.#menuNode, "opacity");
+		}
 		const transition = { direction: "in" };
 		this.#transition = transition;
 		$.addClass(this.#menuNode, this.constructor.classes.show);
 		$.setStyle(this.#menuNode, { display: "" });
+		this.#createPopper();
 		$.setAttribute(this.node, { "aria-expanded": true });
 		this.#focusItem(this.#focusedItem, { scroll: true });
 		window.requestAnimationFrame(() => {

@@ -1176,16 +1176,17 @@ export default class Autocomplete extends BaseComponent {
             this.#appendMenu();
         }
 
-        // Render and commit the hidden menu before starting the transition.
-        $.setStyle(this.#menuNode, { display: 'block' });
-        $.css(this.#menuNode, 'opacity');
-        this.#createPopper();
+        if (!window.CSSStartingStyleRule) {
+            $.setStyle(this.#menuNode, { display: 'block' });
+            $.css(this.#menuNode, 'opacity');
+        }
 
         const transition = { direction: 'in' };
         this.#transition = transition;
 
         $.addClass(this.#menuNode, this.constructor.classes.show);
         $.setStyle(this.#menuNode, { display: '' });
+        this.#createPopper();
         $.setAttribute(this.node, { 'aria-expanded': true });
 
         this.#focusItem(this.#focusedItem, { scroll: true });

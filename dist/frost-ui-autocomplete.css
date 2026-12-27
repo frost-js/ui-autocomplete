@@ -51,6 +51,13 @@
   opacity: 1;
 }
 
+/* clean-css ignore:start */
+@starting-style {
+  .autocomplete-menu.show {
+    opacity: 0;
+  }
+}
+/* clean-css ignore:end */
 .autocomplete-menu-sm {
   font-size: var(--ui-font-size-sm);
 }

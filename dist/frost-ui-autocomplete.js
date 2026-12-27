@@ -796,13 +796,15 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 			if (!this.#isEditable()) return;
 			if (!_fr0st_query.default.isConnected(this.#menuNode)) this.#appendMenu();
-			_fr0st_query.default.setStyle(this.#menuNode, { display: "block" });
-			_fr0st_query.default.css(this.#menuNode, "opacity");
-			this.#createPopper();
+			if (!window.CSSStartingStyleRule) {
+				_fr0st_query.default.setStyle(this.#menuNode, { display: "block" });
+				_fr0st_query.default.css(this.#menuNode, "opacity");
+			}
 			const transition = { direction: "in" };
 			this.#transition = transition;
 			_fr0st_query.default.addClass(this.#menuNode, this.constructor.classes.show);
 			_fr0st_query.default.setStyle(this.#menuNode, { display: "" });
+			this.#createPopper();
 			_fr0st_query.default.setAttribute(this.node, { "aria-expanded": true });
 			this.#focusItem(this.#focusedItem, { scroll: true });
 			window.requestAnimationFrame(() => {
