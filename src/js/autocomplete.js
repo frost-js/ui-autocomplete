@@ -451,17 +451,14 @@ export default class Autocomplete extends BaseComponent {
             (event) => this.#focusItem(event.currentTarget),
         );
 
-        const form = $.getProperty(this.node, 'form');
-        if (form) {
-            this.listen(form, 'reset.ui.autocomplete', (event) => {
-                const id = this.#searchId;
-                this.afterFormReset(event, () => {
-                    if (id === this.#searchId) {
-                        this.hide();
-                    }
-                });
+        this.listenFormReset((event) => {
+            const id = this.#searchId;
+            this.afterFormReset(event, () => {
+                if (id === this.#searchId) {
+                    this.hide();
+                }
             });
-        }
+        });
 
         this.listen(this.node, 'blur.ui.autocomplete', () => {
             this.hide();
@@ -642,7 +639,7 @@ export default class Autocomplete extends BaseComponent {
      * @returns {string[]} The matching results.
      */
     #getLocalResults(term) {
-        if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) {
+        if (menuSearch.usesDefaults(this.options)) {
             return menuSearch.search(this.#data, term);
         }
 
@@ -897,6 +894,7 @@ export default class Autocomplete extends BaseComponent {
         if (results.length) {
             this.#renderResults(results, {
                 append: Boolean(request.offset),
+                signal: request.controller.signal,
                 focus: request.focus,
             });
         } else if (!request.offset) {
@@ -910,21 +908,22 @@ export default class Autocomplete extends BaseComponent {
      * @param {object} [options] The rendering options.
      * @param {boolean} [options.append=false] Whether to append to the current results.
      * @param {AutocompleteFocus} [options.focus='first'] The initial focus behavior.
+     * @param {AbortSignal} [options.signal] The current remote search.
      */
-    #renderResults(results, { append = false, focus = 'first' } = {}) {
+    #renderResults(results, { append = false, focus = 'first', signal } = {}) {
         const focusedNode = append ? this.#focusedItem : null;
 
         if (!append) {
             this.#resetMenu();
         }
 
+        const searchId = this.#searchId;
         const newItems = [];
 
         for (const value of results) {
             const item = this.#renderItem(value);
 
-            // Rendering callbacks may dispose the component.
-            if (!item || !this.node) {
+            if (!item || searchId !== this.#searchId || signal?.aborted) {
                 return;
             }
 

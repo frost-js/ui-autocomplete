@@ -344,8 +344,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#selectItem(event.currentTarget);
 			});
 			_fr0st_query.default.addEventDelegate(this.#menuNode, "mouseover.ui.autocomplete", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
-			const form = _fr0st_query.default.getProperty(this.node, "form");
-			if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
+			this.listenFormReset((event) => {
 				const id = this.#searchId;
 				this.afterFormReset(event, () => {
 					if (id === this.#searchId) this.hide();
@@ -458,7 +457,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {string[]} The matching results.
 		*/
 		#getLocalResults(term) {
-			if (this.options.isMatch === _fr0st_ui.menuSearch.isMatch && this.options.sortResults === _fr0st_ui.menuSearch.sortResults) return _fr0st_ui.menuSearch.search(this.#data, term);
+			if (_fr0st_ui.menuSearch.usesDefaults(this.options)) return _fr0st_ui.menuSearch.search(this.#data, term);
 			return this.#data.filter((value) => {
 				try {
 					return Boolean(this.options.isMatch.call(this, value, term));
@@ -629,6 +628,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			else this.#data = [...results];
 			if (results.length) this.#renderResults(results, {
 				append: Boolean(request.offset),
+				signal: request.controller.signal,
 				focus: request.focus
 			});
 			else if (!request.offset) this.hide();
@@ -639,14 +639,16 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {object} [options] The rendering options.
 		* @param {boolean} [options.append=false] Whether to append to the current results.
 		* @param {AutocompleteFocus} [options.focus='first'] The initial focus behavior.
+		* @param {AbortSignal} [options.signal] The current remote search.
 		*/
-		#renderResults(results, { append = false, focus = "first" } = {}) {
+		#renderResults(results, { append = false, focus = "first", signal } = {}) {
 			const focusedNode = append ? this.#focusedItem : null;
 			if (!append) this.#resetMenu();
+			const searchId = this.#searchId;
 			const newItems = [];
 			for (const value of results) {
 				const item = this.#renderItem(value);
-				if (!item || !this.node) return;
+				if (!item || searchId !== this.#searchId || signal?.aborted) return;
 				newItems.push(item);
 			}
 			this.#activeItems.push(...newItems);

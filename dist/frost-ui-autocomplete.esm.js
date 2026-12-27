@@ -313,8 +313,7 @@ var Autocomplete = class extends BaseComponent {
 			this.#selectItem(event.currentTarget);
 		});
 		$.addEventDelegate(this.#menuNode, "mouseover.ui.autocomplete", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
-		const form = $.getProperty(this.node, "form");
-		if (form) this.listen(form, "reset.ui.autocomplete", (event) => {
+		this.listenFormReset((event) => {
 			const id = this.#searchId;
 			this.afterFormReset(event, () => {
 				if (id === this.#searchId) this.hide();
@@ -427,7 +426,7 @@ var Autocomplete = class extends BaseComponent {
 	* @returns {string[]} The matching results.
 	*/
 	#getLocalResults(term) {
-		if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) return menuSearch.search(this.#data, term);
+		if (menuSearch.usesDefaults(this.options)) return menuSearch.search(this.#data, term);
 		return this.#data.filter((value) => {
 			try {
 				return Boolean(this.options.isMatch.call(this, value, term));
@@ -598,6 +597,7 @@ var Autocomplete = class extends BaseComponent {
 		else this.#data = [...results];
 		if (results.length) this.#renderResults(results, {
 			append: Boolean(request.offset),
+			signal: request.controller.signal,
 			focus: request.focus
 		});
 		else if (!request.offset) this.hide();
@@ -608,14 +608,16 @@ var Autocomplete = class extends BaseComponent {
 	* @param {object} [options] The rendering options.
 	* @param {boolean} [options.append=false] Whether to append to the current results.
 	* @param {AutocompleteFocus} [options.focus='first'] The initial focus behavior.
+	* @param {AbortSignal} [options.signal] The current remote search.
 	*/
-	#renderResults(results, { append = false, focus = "first" } = {}) {
+	#renderResults(results, { append = false, focus = "first", signal } = {}) {
 		const focusedNode = append ? this.#focusedItem : null;
 		if (!append) this.#resetMenu();
+		const searchId = this.#searchId;
 		const newItems = [];
 		for (const value of results) {
 			const item = this.#renderItem(value);
-			if (!item || !this.node) return;
+			if (!item || searchId !== this.#searchId || signal?.aborted) return;
 			newItems.push(item);
 		}
 		this.#activeItems.push(...newItems);

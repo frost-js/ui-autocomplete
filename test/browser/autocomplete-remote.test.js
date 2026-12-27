@@ -7,6 +7,37 @@ test.describe('Autocomplete remote results', () => {
         }, '<input id="autocomplete">');
     });
 
+    test('stops rendering when a result callback starts another search', async ({ page }) => {
+        await page.evaluate(() => {
+            const input = $.findOne('#autocomplete');
+            $.focus(input);
+            window.rendered = [];
+            window.terms = [];
+            UI.Autocomplete.init(input, {
+                minSearch: 0,
+                debounce: 0,
+                getResults({ term }) {
+                    window.terms.push(term || '');
+                    return term ? new Promise(() => {}) : { results: ['Old', 'Other'] };
+                },
+                renderResult(item) {
+                    window.rendered.push(item);
+                    if (!input.value) {
+                        input.value = 'new';
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    return item;
+                },
+            }).show();
+        });
+
+        await expect.poll(() => page.evaluate(() => window.terms)).toEqual(['', 'new']);
+        expect(await page.evaluate(() => window.rendered)).toEqual(['Old']);
+        await expect(page.getByRole('option')).toHaveText('Loading..');
+        await expect(page.getByRole('option')).toHaveAttribute('aria-disabled', 'true');
+        await expect(page.locator('.autocomplete-menu')).toHaveAttribute('aria-busy', 'true');
+    });
+
     test.describe('responses', () => {
         test('loads asynchronous results with request options', async ({ page }) => {
             await page.evaluate(() => {
