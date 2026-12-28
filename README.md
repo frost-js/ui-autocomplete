@@ -259,6 +259,7 @@ Data attributes configure options; they do not initialize Autocomplete by themse
 
 | Method | Returns | Description |
 | --- | --- | --- |
+| `Autocomplete.getInstance(node)` | `Autocomplete \| null` | Look up the existing instance without creating one. |
 | `Autocomplete.init(node, options?)` | `Autocomplete` | Return the existing instance for an element or create one. |
 | `dispose()` | `void` | Remove the menu and listeners, cancel work, and restore the input's original role and ARIA attributes. |
 | `hide()` | `void` | Cancel queued input/scroll callbacks and hide the menu. Unless hiding is prevented, also cancel pending provider debounce and active requests. |
@@ -325,7 +326,7 @@ $('#fruit').autocomplete('update');
 $('#fruit').autocomplete('dispose');
 ```
 
-Pass an options object to initialize every matched element, or pass a public method name followed by its arguments. The first component or method result is returned.
+Pass options to initialize each matched element or a method name followed by its arguments. The call returns the first instance or method result and does not support chaining. Calling `dispose` skips elements without an instance. Other methods initialize missing instances automatically.
 
 ## Accessibility
 
@@ -435,25 +436,9 @@ The stylesheet consumes Frost UI color tokens, so it follows Frost UI's light, d
 
 ## Development
 
-Install dependencies with `npm ci`, then install Playwright browsers with `npx playwright install --with-deps`.
+From a source checkout, run `npm ci` and `npm run build`, then open [the demo](./demo/index.html) in your browser. The demo loads its dependencies from jsDelivr.
 
-```bash
-npm test
-npm run lint
-npm run build
-```
-
-`npm run lint` checks JavaScript, SCSS and unused Sass variables. Run `npm run lint:sass:unused` for the unused variable check alone.
-
-`npm test` rebuilds the bundles, then runs the Playwright suite in Chromium, Firefox, and WebKit. `npm run test:browser` runs the suite against the existing bundles, so rebuild after changing source files.
-
-After building, `npm run test:coverage` runs Chromium tests and writes coverage reports to `coverage/`.
-
-The test server uses port `3006` by default. Set `PORT` to use a different port.
-
-`npm run test:headed` and `npm run test:ui` also use the existing bundles and open headed browsers or the Playwright UI.
-
-After building, open [`demo/index.html`](./demo/index.html) in your browser. The demo uses the local build and loads its dependencies from jsDelivr.
+See [Contributing](./CONTRIBUTING.md) for linting and test instructions.
 
 ## License
 
