@@ -175,7 +175,7 @@ Resolved `instance.options` are shallow-frozen.
 
 ### Result provider contract
 
-`getResults` receives:
+`getResults(request)` runs with the Autocomplete instance as `this` for ordinary functions. Each request receives a fresh `AbortSignal`.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -194,7 +194,11 @@ const response = {
 
 When `showMore` is true, scrolling near the end of the menu requests the next page. If the results do not fill the menu enough to scroll, additional pages load automatically until it becomes scrollable or pagination ends. The next request receives the number of loaded items as `offset`. An empty page or `showMore: false` ends pagination.
 
-Each new search aborts the previous request and cancels pending provider debounce work. An accepted form reset calls `hide()` unless a new search has started since the reset. Hiding or disposing aborts active work. Calling `hide()` cancels queued input and scroll callbacks. Preventing `hide.ui.autocomplete` keeps the menu open and the active request running. Providers should pass `signal` to `fetch` and stop expensive work when it is aborted. Request tokens ensure a stale completion is ignored even if the provider does not honor cancellation. Changing the term during pagination starts at offset `0` and prevents the old page from being appended.
+Each new search aborts the previous request and cancels pending provider debounce work. Changing the term during pagination starts at offset `0`. Autocomplete ignores late results and errors from superseded requests.
+
+Pass `signal` to `fetch` to stop work when a request becomes stale. If the returned object or promise exposes `cancel()`, Autocomplete calls it after aborting the signal. Return that object directly so the hook remains available. A thrown error or rejected promise from `cancel()` does not interrupt cleanup or the next search.
+
+An accepted form reset calls `hide()` unless a new search has started since the reset. Hiding or disposing aborts active work. Calling `hide()` cancels queued input and scroll callbacks. Preventing `hide.ui.autocomplete` keeps the menu open and the active request running.
 
 A thrown exception, rejected promise, or malformed response from the current provider request displays `lang.error`. An empty first page removes the loader and closes the menu unless `hide.ui.autocomplete` is prevented. Completions after disposal are ignored. Disposing from an abort listener stops further component work.
 
@@ -295,6 +299,7 @@ Events are dispatched on the input and bubble through the DOM.
 | `hide.ui.autocomplete` | Fired before the menu begins closing. Cancel with `event.preventDefault()`. |
 | `hidden.ui.autocomplete` | Fired after the closing transition completes. |
 | `change.ui.autocomplete` | Fired after a different result is selected and written to the input. |
+| `rendererror.ui.autocomplete` | An unexpected error interrupted remote result rendering. The original error is available as `event.detail.error`. |
 
 Calling `preventDefault()` during `show.ui.autocomplete` or `hide.ui.autocomplete` cancels that action. Preventing `shown`, `hidden`, or `change` has no effect on the completed action. Rapid opposing transitions are token-protected, so an earlier transition cannot emit a stale completion event.
 

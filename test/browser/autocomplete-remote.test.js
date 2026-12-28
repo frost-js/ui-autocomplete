@@ -158,6 +158,30 @@ test.describe('Autocomplete remote results', () => {
     });
 
     test.describe('loading, errors, and retry', () => {
+        test('reports invalid rendered DOM separately from a provider failure', async ({ page }) => {
+            await page.evaluate(() => {
+                const input = $.findOne('#autocomplete');
+                $.addEvent(input, 'rendererror.ui.autocomplete', (event) => window.failure = event.detail.error.name);
+                UI.Autocomplete.init(input, {
+                    minSearch: 0,
+                    debounce: 0,
+                    getResults: () => ({ results: ['One', 'Two'] }),
+                    renderResult(value, item) {
+                        if (value === 'Two') {
+                            // Returning the item's parent would create a cycle.
+                            const parent = document.createElement('div');
+                            parent.append(item);
+                            return parent;
+                        }
+                        return value;
+                    },
+                }).show();
+            });
+            await expect.poll(() => page.evaluate(() => window.failure)).toBe('HierarchyRequestError');
+            await expect(page.getByRole('option')).toHaveCount(0);
+            await expect(page.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+        });
+
         test('uses accessible loading and error options', async ({ page }) => {
             await page.evaluate(() => {
                 window.rejectRequest = null;
@@ -254,6 +278,58 @@ test.describe('Autocomplete remote results', () => {
     });
 
     test.describe('cancellation', () => {
+        test('aborts before calling the cancel hook once and ignores a late rejection', async ({ page }) => {
+            await page.evaluate(() => {
+                const input = $.findOne('#autocomplete');
+                $.focus(input);
+                window.cancelled = [];
+                UI.Autocomplete.init(input, {
+                    minSearch: 0,
+                    debounce: 0,
+                    getResults({ signal, term }) {
+                        if (term) {
+                            return { results: ['Fresh'] };
+                        }
+                        const pending = new Promise((_, reject) => window.rejectOld = reject);
+                        pending.cancel = async () => {
+                            window.cancelled.push(signal.aborted);
+                            throw new Error('Cancellation failed');
+                        };
+                        return pending;
+                    },
+                }).show();
+            });
+
+            await expect.poll(() => page.evaluate(() => Boolean(window.rejectOld))).toBe(true);
+            await page.locator('#autocomplete').fill('new');
+            await expect(page.getByRole('option')).toHaveText('Fresh');
+            await page.evaluate(() => window.rejectOld(new Error('Late failure')));
+            await expect(page.getByRole('option')).toHaveText('Fresh');
+            await expect(page.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+            await page.evaluate(() => $('#autocomplete').autocomplete('dispose'));
+            expect(await page.evaluate(() => window.cancelled)).toEqual([true]);
+        });
+
+        test('cancels a hook returned after the provider disposes its own control', async ({ page }) => {
+            await page.evaluate(() => {
+                window.cancelled = [];
+                UI.Autocomplete.init($.findOne('#autocomplete'), {
+                    minSearch: 0,
+                    debounce: 0,
+                    getResults({ signal }) {
+                        this.dispose();
+                        const pending = new Promise(() => {});
+                        pending.cancel = () => window.cancelled.push(signal.aborted);
+                        return pending;
+                    },
+                }).show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.cancelled)).toEqual([true]);
+            await expect(page.getByRole('listbox')).toHaveCount(0);
+            await expect(page.locator('#autocomplete')).not.toHaveAttribute('aria-controls');
+        });
+
         test('aborts the search only when the owning form accepts a reset', async ({ page }) => {
             await page.evaluate(() => {
                 const field = $.findOne('#autocomplete');

@@ -2,7 +2,7 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, createMenuPopper, generateId, menuSearch, supportsStartingStyle, waitForTransition } from '@fr0st/ui';
+import { BaseComponent, createMenuPopper, generateId, menuSearch, ProviderRequest, supportsStartingStyle, waitForTransition } from '@fr0st/ui';
 
 const window = $.getWindow();
 
@@ -25,10 +25,13 @@ const window = $.getWindow();
  * @property {boolean} [showMore=false] Whether another page can be requested.
  */
 
+/** @typedef {(AutocompleteResults|PromiseLike<AutocompleteResults>) & {cancel?: () => void}} AutocompletePendingResults */
+
 /**
  * @callback AutocompleteGetResultsCallback
+ * @this {Autocomplete}
  * @param {AutocompleteRequestOptions} options The request options.
- * @returns {AutocompleteResults|PromiseLike<AutocompleteResults>} The results or a promise-like result.
+ * @returns {AutocompletePendingResults} Results or a promise, optionally exposing a cancel method.
  */
 
 /**
@@ -85,14 +88,6 @@ const window = $.getWindow();
 
 /** @typedef {'first'|'last'|'preserve'} AutocompleteFocus */
 
-/**
- * @typedef {object} AutocompletePendingRequest
- * @property {AbortController} controller The request abort controller.
- * @property {AutocompleteFocus} focus The focus behavior when results render.
- * @property {number} offset The requested result offset.
- * @property {string} term The requested search term.
- */
-
 const INPUT_ATTRIBUTES = [
     'role',
     'aria-controls',
@@ -144,16 +139,18 @@ export default class Autocomplete extends BaseComponent {
 
     #activeItems = [];
     #data = [];
+    #disposing = false;
     #errorNode = null;
     #focusedItem = null;
     #inputAttributes = new Map();
     #inputHandler = null;
     #loaderNode = null;
+    #loading = false;
     #loadResults = null;
     #menuNode = null;
     #observer = null;
     #popper = null;
-    #request = null;
+    #request = new ProviderRequest();
     #scrollHandler = null;
     #searchId = 0;
     #showMore = false;
@@ -174,17 +171,15 @@ export default class Autocomplete extends BaseComponent {
         super(node, options);
 
         try {
-            if (Array.isArray(this.options.data)) {
-                this.#data = this.options.data.filter((value) => typeof value === 'string');
-            }
-
             if (this.#hasRemoteResults()) {
                 const debounce = Math.max(0, Number(this.options.debounce) || 0);
 
                 this.#loadResults = $._debounce(
-                    (request) => this.#requestResults(request),
+                    (request, focus) => this.#fetchResults(request, focus),
                     debounce,
                 );
+            } else if (Array.isArray(this.options.data)) {
+                this.#data = this.options.data.filter((value) => typeof value === 'string');
             }
 
             this.#render();
@@ -197,18 +192,14 @@ export default class Autocomplete extends BaseComponent {
 
     /** @inheritdoc */
     dispose() {
-        if (!this.node) {
+        if (!this.node || this.#disposing) {
             return;
         }
 
+        this.#disposing = true;
         this.#observer?.disconnect();
         this.#transition = null;
         this.#cancelRequest();
-
-        if (!this.node) {
-            return;
-        }
-
         this.#inputHandler?.cancel();
         this.#scrollHandler?.cancel();
 
@@ -251,6 +242,7 @@ export default class Autocomplete extends BaseComponent {
 
         if (
             !this.node ||
+            this.#disposing ||
             !$.isConnected(this.#menuNode) ||
             this.#transition?.direction === 'out'
         ) {
@@ -352,16 +344,14 @@ export default class Autocomplete extends BaseComponent {
      */
     #cancelRequest() {
         this.#loadResults?.cancel();
-
-        const request = this.#request;
-        this.#request = null;
+        this.#loading = false;
 
         if (this.#menuNode) {
             $.setAttribute(this.#menuNode, { 'aria-busy': false });
         }
 
         // Abort listeners run synchronously and may dispose the component.
-        request?.controller.abort();
+        this.#request.cancel();
     }
 
     /**
@@ -502,7 +492,7 @@ export default class Autocomplete extends BaseComponent {
                         this.#activeItems[0];
 
                     this.#focusItem(focusNode, { scroll: true });
-                } else if (!this.#request) {
+                } else if (!this.#loading) {
                     this.#searchId++;
                     this.#load($.getValue(this.node) ?? '', event.key === 'ArrowUp' ? 'last' : 'first');
                 }
@@ -525,7 +515,7 @@ export default class Autocomplete extends BaseComponent {
                     !this.node ||
                     !$.isConnected(this.#menuNode) ||
                     this.#transition?.direction === 'out' ||
-                    this.#request ||
+                    this.#loading ||
                     !this.#showMore
                 ) {
                     return;
@@ -548,13 +538,66 @@ export default class Autocomplete extends BaseComponent {
 
                 this.#requestData({
                     focus: 'preserve',
-                    offset: this.#data.length,
+                    offset: this.#activeItems.length,
                     term,
                 });
             }, 250, { leading: false });
 
             $.addEvent(this.#menuNode, 'scroll.ui.autocomplete', this.#scrollHandler);
         }
+    }
+
+    /**
+     * Loads a page after the debounce delay.
+     * @param {Omit<AutocompleteRequestOptions, 'signal'>} request The requested page.
+     * @param {AutocompleteFocus} focus The focus behavior when results render.
+     */
+    #fetchResults(request, focus) {
+        if (!this.#isEditable() || !$.isConnected(this.#menuNode)) {
+            this.#cancelRequest();
+            return;
+        }
+
+        this.#request.run(
+            (signal) => this.options.getResults.call(this, { ...request, signal }),
+            (response, signal) => {
+                this.#loading = false;
+                $.setAttribute(this.#menuNode, { 'aria-busy': false });
+                if (!this.#isEditable() || !$.isConnected(this.#menuNode)) {
+                    return;
+                }
+
+                $.detach(this.#loaderNode);
+                const results = response?.results;
+                if (typeof response !== 'object' || !Array.isArray(results) || results.some((value) => typeof value !== 'string')) {
+                    $.append(this.#menuNode, this.#errorNode);
+                    this.update();
+                    return;
+                }
+
+                if (!request.offset && !results.length) {
+                    this.hide();
+                    return;
+                }
+
+                if (results.length) {
+                    this.#renderResults(results, { append: Boolean(request.offset), focus, signal });
+                    if (signal.aborted) {
+                        return;
+                    }
+                    this.#showMore = Boolean(response.showMore);
+                }
+
+                this.update();
+                if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) {
+                    this.#scrollHandler();
+                }
+            },
+        ).catch((error) => {
+            if (this.node) {
+                $.triggerEvent(this.node, 'rendererror.ui.autocomplete', { detail: { error } });
+            }
+        });
     }
 
     /**
@@ -633,26 +676,11 @@ export default class Autocomplete extends BaseComponent {
     }
 
     /**
-     * Checks whether a request token is still active and safe to render.
-     * @param {AutocompletePendingRequest} request The request token to check.
-     * @returns {boolean} Whether the request is current.
-     */
-    #isCurrentRequest(request) {
-        return Boolean(
-            this.#isEditable() &&
-            this.#request === request &&
-            !request.controller.signal.aborted &&
-            request.term === this.#term &&
-            $.isConnected(this.#menuNode),
-        );
-    }
-
-    /**
      * Checks native readonly state and inherited fieldset disabling.
      * @returns {boolean} Whether the input can be edited.
      */
     #isEditable() {
-        return Boolean(this.node) &&
+        return Boolean(this.node) && !this.#disposing &&
             !$.is(this.node, ':disabled') &&
             !$.getProperty(this.node, 'readOnly');
     }
@@ -826,47 +854,6 @@ export default class Autocomplete extends BaseComponent {
     }
 
     /**
-     * Renders a successful asynchronous response.
-     * @param {AutocompletePendingRequest} request The completed request.
-     * @param {AutocompleteResults} response The response to render.
-     */
-    #renderResponse(request, response) {
-        if (!this.#isCurrentRequest(request)) {
-            return;
-        }
-
-        if (
-            !response ||
-            typeof response !== 'object' ||
-            !Array.isArray(response.results) ||
-            response.results.some((value) => typeof value !== 'string')
-        ) {
-            throw new TypeError('Autocomplete results must contain a string results array.');
-        }
-
-        const results = response.results;
-        this.#showMore = Boolean(response.showMore) && results.length > 0;
-
-        $.detach(this.#loaderNode);
-
-        if (request.offset) {
-            this.#data.push(...results);
-        } else {
-            this.#data = [...results];
-        }
-
-        if (results.length) {
-            this.#renderResults(results, {
-                append: Boolean(request.offset),
-                signal: request.controller.signal,
-                focus: request.focus,
-            });
-        } else if (!request.offset) {
-            this.hide();
-        }
-    }
-
-    /**
      * Renders a page of results.
      * @param {string[]} results The result values to render.
      * @param {object} [options] The rendering options.
@@ -918,7 +905,7 @@ export default class Autocomplete extends BaseComponent {
      * @param {string} options.term The current search term.
      */
     #requestData({ focus, offset = 0, term }) {
-        if (!this.#isEditable() || (offset && (this.#request || term !== this.#term))) {
+        if (!this.#isEditable() || (offset && (this.#loading || term !== this.#term))) {
             return;
         }
 
@@ -930,88 +917,16 @@ export default class Autocomplete extends BaseComponent {
             }
 
             this.#term = term;
-            this.#data = [];
-            this.#showMore = false;
-
             this.#resetMenu();
         } else {
             $.detach(this.#errorNode);
         }
 
-        const request = {
-            controller: new window.AbortController(),
-            focus,
-            offset,
-            term,
-        };
-
-        this.#request = request;
-
-        if (this.#menuNode) {
-            $.setAttribute(this.#menuNode, { 'aria-busy': true });
-        }
-
-        if (this.#menuNode && this.#loaderNode) {
-            $.append(this.#menuNode, this.#loaderNode);
-        }
-
-        this.#loadResults(request);
-    }
-
-    /**
-     * Invokes the asynchronous results callback for a request token.
-     * @param {AutocompletePendingRequest} request The pending request.
-     */
-    #requestResults(request) {
-        Promise.resolve()
-            .then(() => {
-                if (!this.#isCurrentRequest(request)) {
-                    return;
-                }
-
-                const options = {
-                    offset: request.offset,
-                    signal: request.controller.signal,
-                };
-
-                if (request.term) {
-                    options.term = request.term;
-                }
-
-                return this.options.getResults.call(this, options);
-            })
-            .then((response) => this.#renderResponse(request, response))
-            .catch(() => {
-                if (!this.#isCurrentRequest(request)) {
-                    return;
-                }
-
-                this.#showMore = false;
-
-                $.detach(this.#loaderNode);
-                $.detach(this.#errorNode);
-                $.append(this.#menuNode, this.#errorNode);
-            })
-            .finally(() => {
-                if (!this.#isCurrentRequest(request)) {
-                    return;
-                }
-
-                this.#request = null;
-
-                if (this.#menuNode) {
-                    $.setAttribute(this.#menuNode, { 'aria-busy': false });
-                }
-
-                this.update();
-
-                if (
-                    this.#showMore &&
-                    $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)
-                ) {
-                    this.#scrollHandler();
-                }
-            });
+        this.#loading = true;
+        this.#showMore = false;
+        $.setAttribute(this.#menuNode, { 'aria-busy': true });
+        $.append(this.#menuNode, this.#loaderNode);
+        this.#loadResults(term ? { offset, term } : { offset }, focus);
     }
 
     /**

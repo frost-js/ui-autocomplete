@@ -52,10 +52,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	* @property {string[]} results The result values for the requested page.
 	* @property {boolean} [showMore=false] Whether another page can be requested.
 	*/
+	/** @typedef {(AutocompleteResults|PromiseLike<AutocompleteResults>) & {cancel?: () => void}} AutocompletePendingResults */
 	/**
 	* @callback AutocompleteGetResultsCallback
+	* @this {Autocomplete}
 	* @param {AutocompleteRequestOptions} options The request options.
-	* @returns {AutocompleteResults|PromiseLike<AutocompleteResults>} The results or a promise-like result.
+	* @returns {AutocompletePendingResults} Results or a promise, optionally exposing a cancel method.
 	*/
 	/**
 	* @callback AutocompleteMatchCallback
@@ -105,13 +107,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	* @property {number|false} [minContact=false] The minimum contact between the input and menu.
 	*/
 	/** @typedef {'first'|'last'|'preserve'} AutocompleteFocus */
-	/**
-	* @typedef {object} AutocompletePendingRequest
-	* @property {AbortController} controller The request abort controller.
-	* @property {AutocompleteFocus} focus The focus behavior when results render.
-	* @property {number} offset The requested result offset.
-	* @property {string} term The requested search term.
-	*/
 	var INPUT_ATTRIBUTES = [
 		"role",
 		"aria-controls",
@@ -161,16 +156,18 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		};
 		#activeItems = [];
 		#data = [];
+		#disposing = false;
 		#errorNode = null;
 		#focusedItem = null;
 		#inputAttributes = /* @__PURE__ */ new Map();
 		#inputHandler = null;
 		#loaderNode = null;
+		#loading = false;
 		#loadResults = null;
 		#menuNode = null;
 		#observer = null;
 		#popper = null;
-		#request = null;
+		#request = new _fr0st_ui.ProviderRequest();
 		#scrollHandler = null;
 		#searchId = 0;
 		#showMore = false;
@@ -186,11 +183,10 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!_fr0st_query.default._isElement(node) || !_fr0st_query.default.is(node, "input")) throw new TypeError("Autocomplete must be created on an input element.");
 			super(node, options);
 			try {
-				if (Array.isArray(this.options.data)) this.#data = this.options.data.filter((value) => typeof value === "string");
 				if (this.#hasRemoteResults()) {
 					const debounce = Math.max(0, Number(this.options.debounce) || 0);
-					this.#loadResults = _fr0st_query.default._debounce((request) => this.#requestResults(request), debounce);
-				}
+					this.#loadResults = _fr0st_query.default._debounce((request, focus) => this.#fetchResults(request, focus), debounce);
+				} else if (Array.isArray(this.options.data)) this.#data = this.options.data.filter((value) => typeof value === "string");
 				this.#render();
 				this.#events();
 			} catch (error) {
@@ -200,11 +196,11 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/** @inheritdoc */
 		dispose() {
-			if (!this.node) return;
+			if (!this.node || this.#disposing) return;
+			this.#disposing = true;
 			this.#observer?.disconnect();
 			this.#transition = null;
 			this.#cancelRequest();
-			if (!this.node) return;
 			this.#inputHandler?.cancel();
 			this.#scrollHandler?.cancel();
 			if (this.#popper) {
@@ -233,7 +229,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		hide() {
 			this.#inputHandler?.cancel();
 			this.#scrollHandler?.cancel();
-			if (!this.node || !_fr0st_query.default.isConnected(this.#menuNode) || this.#transition?.direction === "out") return;
+			if (!this.node || this.#disposing || !_fr0st_query.default.isConnected(this.#menuNode) || this.#transition?.direction === "out") return;
 			if (!_fr0st_query.default.triggerOne(this.node, "hide.ui.autocomplete") || !this.node) return;
 			this.#cancelRequest();
 			if (!this.node) return;
@@ -289,10 +285,9 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		*/
 		#cancelRequest() {
 			this.#loadResults?.cancel();
-			const request = this.#request;
-			this.#request = null;
+			this.#loading = false;
 			if (this.#menuNode) _fr0st_query.default.setAttribute(this.#menuNode, { "aria-busy": false });
-			request?.controller.abort();
+			this.#request.cancel();
 		}
 		/**
 		* Attaches input and menu events.
@@ -374,7 +369,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					if (this.#activeItems.length) {
 						const focusNode = event.key === "ArrowUp" ? this.#activeItems.at(-1) : this.#activeItems[0];
 						this.#focusItem(focusNode, { scroll: true });
-					} else if (!this.#request) {
+					} else if (!this.#loading) {
 						this.#searchId++;
 						this.#load(_fr0st_query.default.getValue(this.node) ?? "", event.key === "ArrowUp" ? "last" : "first");
 					}
@@ -387,7 +382,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 			if (this.#hasRemoteResults()) {
 				this.#scrollHandler = _fr0st_query.default._throttle(() => {
-					if (!this.node || !_fr0st_query.default.isConnected(this.#menuNode) || this.#transition?.direction === "out" || this.#request || !this.#showMore) return;
+					if (!this.node || !_fr0st_query.default.isConnected(this.#menuNode) || this.#transition?.direction === "out" || this.#loading || !this.#showMore) return;
 					const height = _fr0st_query.default.height(this.#menuNode);
 					const scrollHeight = _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX });
 					if (_fr0st_query.default.getScrollY(this.#menuNode) < scrollHeight - height - height / 4) return;
@@ -398,12 +393,55 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					}
 					this.#requestData({
 						focus: "preserve",
-						offset: this.#data.length,
+						offset: this.#activeItems.length,
 						term
 					});
 				}, 250, { leading: false });
 				_fr0st_query.default.addEvent(this.#menuNode, "scroll.ui.autocomplete", this.#scrollHandler);
 			}
+		}
+		/**
+		* Loads a page after the debounce delay.
+		* @param {Omit<AutocompleteRequestOptions, 'signal'>} request The requested page.
+		* @param {AutocompleteFocus} focus The focus behavior when results render.
+		*/
+		#fetchResults(request, focus) {
+			if (!this.#isEditable() || !_fr0st_query.default.isConnected(this.#menuNode)) {
+				this.#cancelRequest();
+				return;
+			}
+			this.#request.run((signal) => this.options.getResults.call(this, {
+				...request,
+				signal
+			}), (response, signal) => {
+				this.#loading = false;
+				_fr0st_query.default.setAttribute(this.#menuNode, { "aria-busy": false });
+				if (!this.#isEditable() || !_fr0st_query.default.isConnected(this.#menuNode)) return;
+				_fr0st_query.default.detach(this.#loaderNode);
+				const results = response?.results;
+				if (typeof response !== "object" || !Array.isArray(results) || results.some((value) => typeof value !== "string")) {
+					_fr0st_query.default.append(this.#menuNode, this.#errorNode);
+					this.update();
+					return;
+				}
+				if (!request.offset && !results.length) {
+					this.hide();
+					return;
+				}
+				if (results.length) {
+					this.#renderResults(results, {
+						append: Boolean(request.offset),
+						focus,
+						signal
+					});
+					if (signal.aborted) return;
+					this.#showMore = Boolean(response.showMore);
+				}
+				this.update();
+				if (this.#showMore && _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#menuNode)) this.#scrollHandler();
+			}).catch((error) => {
+				if (this.node) _fr0st_query.default.triggerEvent(this.node, "rendererror.ui.autocomplete", { detail: { error } });
+			});
 		}
 		/**
 		* Focuses an option and updates the active descendant.
@@ -459,19 +497,11 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			return typeof this.options.getResults === "function";
 		}
 		/**
-		* Checks whether a request token is still active and safe to render.
-		* @param {AutocompletePendingRequest} request The request token to check.
-		* @returns {boolean} Whether the request is current.
-		*/
-		#isCurrentRequest(request) {
-			return Boolean(this.#isEditable() && this.#request === request && !request.controller.signal.aborted && request.term === this.#term && _fr0st_query.default.isConnected(this.#menuNode));
-		}
-		/**
 		* Checks native readonly state and inherited fieldset disabling.
 		* @returns {boolean} Whether the input can be edited.
 		*/
 		#isEditable() {
-			return Boolean(this.node) && !_fr0st_query.default.is(this.node, ":disabled") && !_fr0st_query.default.getProperty(this.node, "readOnly");
+			return Boolean(this.node) && !this.#disposing && !_fr0st_query.default.is(this.node, ":disabled") && !_fr0st_query.default.getProperty(this.node, "readOnly");
 		}
 		/**
 		* Loads results for a term.
@@ -593,26 +623,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			return item;
 		}
 		/**
-		* Renders a successful asynchronous response.
-		* @param {AutocompletePendingRequest} request The completed request.
-		* @param {AutocompleteResults} response The response to render.
-		*/
-		#renderResponse(request, response) {
-			if (!this.#isCurrentRequest(request)) return;
-			if (!response || typeof response !== "object" || !Array.isArray(response.results) || response.results.some((value) => typeof value !== "string")) throw new TypeError("Autocomplete results must contain a string results array.");
-			const results = response.results;
-			this.#showMore = Boolean(response.showMore) && results.length > 0;
-			_fr0st_query.default.detach(this.#loaderNode);
-			if (request.offset) this.#data.push(...results);
-			else this.#data = [...results];
-			if (results.length) this.#renderResults(results, {
-				append: Boolean(request.offset),
-				signal: request.controller.signal,
-				focus: request.focus
-			});
-			else if (!request.offset) this.hide();
-		}
-		/**
 		* Renders a page of results.
 		* @param {string[]} results The result values to render.
 		* @param {object} [options] The rendering options.
@@ -646,52 +656,21 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {string} options.term The current search term.
 		*/
 		#requestData({ focus, offset = 0, term }) {
-			if (!this.#isEditable() || offset && (this.#request || term !== this.#term)) return;
+			if (!this.#isEditable() || offset && (this.#loading || term !== this.#term)) return;
 			if (!offset) {
 				this.#cancelRequest();
 				if (!this.node) return;
 				this.#term = term;
-				this.#data = [];
-				this.#showMore = false;
 				this.#resetMenu();
 			} else _fr0st_query.default.detach(this.#errorNode);
-			const request = {
-				controller: new window.AbortController(),
-				focus,
+			this.#loading = true;
+			this.#showMore = false;
+			_fr0st_query.default.setAttribute(this.#menuNode, { "aria-busy": true });
+			_fr0st_query.default.append(this.#menuNode, this.#loaderNode);
+			this.#loadResults(term ? {
 				offset,
 				term
-			};
-			this.#request = request;
-			if (this.#menuNode) _fr0st_query.default.setAttribute(this.#menuNode, { "aria-busy": true });
-			if (this.#menuNode && this.#loaderNode) _fr0st_query.default.append(this.#menuNode, this.#loaderNode);
-			this.#loadResults(request);
-		}
-		/**
-		* Invokes the asynchronous results callback for a request token.
-		* @param {AutocompletePendingRequest} request The pending request.
-		*/
-		#requestResults(request) {
-			Promise.resolve().then(() => {
-				if (!this.#isCurrentRequest(request)) return;
-				const options = {
-					offset: request.offset,
-					signal: request.controller.signal
-				};
-				if (request.term) options.term = request.term;
-				return this.options.getResults.call(this, options);
-			}).then((response) => this.#renderResponse(request, response)).catch(() => {
-				if (!this.#isCurrentRequest(request)) return;
-				this.#showMore = false;
-				_fr0st_query.default.detach(this.#loaderNode);
-				_fr0st_query.default.detach(this.#errorNode);
-				_fr0st_query.default.append(this.#menuNode, this.#errorNode);
-			}).finally(() => {
-				if (!this.#isCurrentRequest(request)) return;
-				this.#request = null;
-				if (this.#menuNode) _fr0st_query.default.setAttribute(this.#menuNode, { "aria-busy": false });
-				this.update();
-				if (this.#showMore && _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#menuNode)) this.#scrollHandler();
-			});
+			} : { offset }, focus);
 		}
 		/**
 		* Resets all rendered menu content and focus state.
