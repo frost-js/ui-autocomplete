@@ -1,4 +1,4 @@
-import { BaseComponent, Popper, generateId, initComponent, menuSearch, supportsStartingStyle, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, createMenuPopper, generateId, initComponent, menuSearch, supportsStartingStyle, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
 // src/js/autocomplete.js
@@ -264,29 +264,6 @@ var Autocomplete = class extends BaseComponent {
 		request?.controller.abort();
 	}
 	/**
-	* Creates the menu Popper.
-	*/
-	#createPopper() {
-		if (this.#popper) return;
-		const popperOptions = {
-			reference: this.node,
-			placement: this.options.placement,
-			position: this.options.position,
-			fixed: this.options.fixed,
-			spacing: this.options.spacing,
-			minContact: this.options.minContact
-		};
-		if (this.options.fullWidth) popperOptions.beforeUpdate = (node, reference) => {
-			const inlineSize = `${$.rect(reference).width}px`;
-			$.setStyle(node, {
-				inlineSize,
-				maxInlineSize: inlineSize,
-				minInlineSize: inlineSize
-			});
-		};
-		this.#popper = new Popper(this.#menuNode, popperOptions);
-	}
-	/**
 	* Attaches input and menu events.
 	*/
 	#events() {
@@ -426,18 +403,20 @@ var Autocomplete = class extends BaseComponent {
 	* @returns {string[]} The matching results.
 	*/
 	#getLocalResults(term) {
-		if (menuSearch.usesDefaults(this.options)) return menuSearch.search(this.#data, term);
-		return this.#data.filter((value) => {
-			try {
-				return Boolean(this.options.isMatch.call(this, value, term));
-			} catch {
-				return false;
-			}
-		}).sort((a, b) => {
-			try {
-				return Number(this.options.sortResults.call(this, a, b, term)) || 0;
-			} catch {
-				return a.localeCompare(b);
+		return menuSearch.search(this.#data, term, this, {
+			isMatch(value) {
+				try {
+					return this.options.isMatch.call(this, value, term);
+				} catch {
+					return false;
+				}
+			},
+			sortResults(a, b) {
+				try {
+					return Number(this.options.sortResults.call(this, a, b, term)) || 0;
+				} catch {
+					return a.localeCompare(b);
+				}
 			}
 		});
 	}
@@ -755,7 +734,7 @@ var Autocomplete = class extends BaseComponent {
 		this.#transition = transition;
 		$.addClass(this.#menuNode, this.constructor.classes.show);
 		$.setStyle(this.#menuNode, { display: "" });
-		this.#createPopper();
+		this.#popper ??= createMenuPopper(this.#menuNode, this.node, this.options);
 		$.setAttribute(this.node, { "aria-expanded": true });
 		this.#focusItem(this.#focusedItem, { scroll: true });
 		window.requestAnimationFrame(() => {

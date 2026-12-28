@@ -295,29 +295,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			request?.controller.abort();
 		}
 		/**
-		* Creates the menu Popper.
-		*/
-		#createPopper() {
-			if (this.#popper) return;
-			const popperOptions = {
-				reference: this.node,
-				placement: this.options.placement,
-				position: this.options.position,
-				fixed: this.options.fixed,
-				spacing: this.options.spacing,
-				minContact: this.options.minContact
-			};
-			if (this.options.fullWidth) popperOptions.beforeUpdate = (node, reference) => {
-				const inlineSize = `${_fr0st_query.default.rect(reference).width}px`;
-				_fr0st_query.default.setStyle(node, {
-					inlineSize,
-					maxInlineSize: inlineSize,
-					minInlineSize: inlineSize
-				});
-			};
-			this.#popper = new _fr0st_ui.Popper(this.#menuNode, popperOptions);
-		}
-		/**
 		* Attaches input and menu events.
 		*/
 		#events() {
@@ -457,18 +434,20 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {string[]} The matching results.
 		*/
 		#getLocalResults(term) {
-			if (_fr0st_ui.menuSearch.usesDefaults(this.options)) return _fr0st_ui.menuSearch.search(this.#data, term);
-			return this.#data.filter((value) => {
-				try {
-					return Boolean(this.options.isMatch.call(this, value, term));
-				} catch {
-					return false;
-				}
-			}).sort((a, b) => {
-				try {
-					return Number(this.options.sortResults.call(this, a, b, term)) || 0;
-				} catch {
-					return a.localeCompare(b);
+			return _fr0st_ui.menuSearch.search(this.#data, term, this, {
+				isMatch(value) {
+					try {
+						return this.options.isMatch.call(this, value, term);
+					} catch {
+						return false;
+					}
+				},
+				sortResults(a, b) {
+					try {
+						return Number(this.options.sortResults.call(this, a, b, term)) || 0;
+					} catch {
+						return a.localeCompare(b);
+					}
 				}
 			});
 		}
@@ -786,7 +765,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#transition = transition;
 			_fr0st_query.default.addClass(this.#menuNode, this.constructor.classes.show);
 			_fr0st_query.default.setStyle(this.#menuNode, { display: "" });
-			this.#createPopper();
+			this.#popper ??= (0, _fr0st_ui.createMenuPopper)(this.#menuNode, this.node, this.options);
 			_fr0st_query.default.setAttribute(this.node, { "aria-expanded": true });
 			this.#focusItem(this.#focusedItem, { scroll: true });
 			window.requestAnimationFrame(() => {
